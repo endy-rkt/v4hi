@@ -81,6 +81,57 @@ turns; (2) deeper `SETTLE` early; (3) stronger opponent modelling early. v16 is 
 design → the intended method is an **offline parameter sweep / self-play harness**, not single-term
 guesses on a handful of noisy games (that regressed twice already).
 
+### v21 — adopt teammate v16c's MARGSAFE (anti-waste), SUBMITTED guarded (41901095)
+The team arena entry was overwritten by a teammate's **v16c** (`V4h1nd4n1tr4`, 79% WR). Its one idea
+we lacked: **`MARGSAFE=0.3`** — cut the margin reward on planets the enemy can't touch (no enemy on
+the planet or any neighbour), so units aren't wasted thickening safe holdings. Folded it into v19.
+
+- **Timing danger**: MARGSAFE's per-planet neighbour scan × the plan matrix is expensive. On an
+  81-planet map v21 hit **73 / 66 / 58 ms** (limit 50) → would timeout-crash. v16c avoids this only
+  because it lacks our `SETTLEX` settling. **Guarded**: MARGSAFE now runs only when `N < BIGMN(55)`;
+  big maps fall back to proven-arena-safe v19 behaviour.
+- **Benefit**: head-to-head vs v19 (small maps) = **0W-7D-1L** — no measurable gain (mostly mirror
+  draws). So guarded-v21 ≈ v19 in strength; submitted mainly to gather live arena feedback.
+- **Note**: replay timing is very noisy (same 81p map swung 15→73 ms across runs) — test machines
+  are loaded; absolute ms from replays are unreliable. v19 itself ran 48 arena battles, no crashes.
+
+### v19 — RESTORED as our best (reverted an over-correction)
+Earlier I reverted v19's big-map margin boost (`BIGMW=2`) based on **one noisy replay** (−57 vs −41).
+That was wrong: v19's **real arena result was our best — rank 56, 75% WR over 48 battles**. Real
+multi-game arena signal >> a single non-deterministic replay. `BIGMW=2.0` restored.
+
+### Team-submission note (per README workflow)
+Arena submissions are shared and overwrite the team entry; anyone may resubmit the best version.
+Snapshot ranks are **not comparable across time/%**: our v19 showed rank 56 @52%, teammate v16c
+rank 180 @48% — yet v16c had the higher WR (79 vs 75). Judge by WR at similar %, not raw rank.
+
+### v19 & v20 — big-map tweaks, TESTED via replay, BOTH REVERTED
+Used `replay_game_id` to re-run the *exact* big-map games v18 lost (identical map/opponent) — the
+only reliable way to A/B big maps (random sampling gives big maps ~15% of the time; caught 0/8 once).
+
+Same 81-planet map (game 934627188), final planet margin:
+| Version | change | final | max reach |
+|---------|--------|-------|-----------|
+| v18 | baseline | −41 | 35 |
+| v19 | `BIGMW=2` margin boost on big maps | **−57** | 21 |
+| v20 | `BIGOPEN=30` extend opening window | −47 | 15 |
+
+**Both made it worse.** v19's defensibility boost made the bot *passive* (reach 35→21) — the same
+"value holding over expanding → get overrun" trap that sank the earlier beam-bot experiments. v20's
+longer opening push didn't raise expansion either (reach 15). **Conclusion: the big-map gap is
+structural, not an eval-knob problem** — strong big-map opponents box us in early (reach 15–35 of
+81 planets) and win ~−50 regardless. And since CodinGame ranks by **win/loss per battle, not score
+margin**, these tweaks can't change rank (we lose the same battles). Both reverted; `BIGMW=1`,
+`BIGOPEN=12` (inert). **`bot.cpp` = v18.**
+
+Replay A/B is also noisy: hardStops are wall-clock, so the "same" map varies run-to-run — need
+several replays per version to average out, which is expensive.
+
+**Real paths forward (not blind eval tweaks):** (1) offline parameter sweep via the `env()` knobs
+with a local referee/self-play harness; (2) structural big-map change (scale candidate-plan count
+or opponent modelling with map size, using the spare ≤35 ms budget); (3) accept big maps as losses
+and maximise small/mid-map wins (where v17's opening boost is a proven gain). Decision pending Traz.
+
 ### v18 vs top-20 batch (2026-12-03) — 3W 1D 15L, performance scales inversely with map size
 Full logs + table in `LOGS.md`. Decisive finding: **big maps (60+ planets) are a catastrophe —
 0/3, lose by ~47 planets, never even lead (peak +0.7)**; mid maps we lead then collapse

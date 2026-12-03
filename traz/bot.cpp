@@ -24,6 +24,11 @@ double OPENB = 1.5;   // v17: opening Voronoi-territory boost (race for frontier
 double OPENT = 12;    // v17: number of opening turns the boost applies to
 double SETTLEX = 2;   // v18: extra attrition-settling steps on big maps (see slow erosion)
 double SETTLEN = 60;  // v18: map size at/above which SETTLEX kicks in
+double BIGMW = 2.0;   // v19 RESTORED: big-map margin boost — v19 was our best arena result (rank 56, 75% WR)
+double BIGMN = 55;    // v19: map size at/above which big-map tweaks apply
+double BIGOPEN = 12;  // v20 reverted (opening extension didn't help); inert at 12
+double MARGSAFE = 0.3;// v21: adopted from teammate v16c (79% WR) — cut margin value on planets the
+                      //      enemy can't touch (anti-waste; spend units where it's contested)
 static void env(const char* k, double& v) { if (const char* e = getenv(k)) v = atof(e); }
 
 int N, E;
@@ -90,8 +95,27 @@ double evaluate(const int* m, const int* o) {
     // Opening land-grab: race harder for neutral frontier in the first OPENT turns.
     // Attrition settling above still runs, so this does not reward indefensible grabs.
     double vorNow = VOR * (turnNo <= (int)OPENT ? OPENB : 1.0);
+    // v19: on big maps value defensible margins more — prefer fewer thick holdings over
+    // thin flippable breadth, which attrition grinds down over the long game.
+    double margNow = MARG * (N >= (int)BIGMN ? BIGMW : 1.0);
     for (int i = 0; i < N; i++) {
-        if (c2[i]) s += c2[i] * (1.0 + DEGW * deg[i] + MARG * min<double>(abs(m2[i] - o2[i]) - 1, MCAP));
+        if (c2[i]) {
+            double mw = margNow;
+            // v21 (from v16c): a planet the enemy can't touch (no enemy on it or any neighbour)
+            // doesn't need thick margins — cut its margin value so units go where it's contested.
+            // Guarded to N<BIGMN: on big maps the extra neighbour scan × matrix blows the 50ms
+            // limit (measured 73ms on 81p), so big maps fall back to safe v19 behaviour.
+            if (MARGSAFE < 1.0 && N < (int)BIGMN) {
+                bool thr = (c2[i] > 0 ? o2[i] : m2[i]) > 0;
+                const int* a = adj[i];
+                for (int k = 0; k < deg[i] && !thr; k++) {
+                    int j = a[k];
+                    thr = c2[j] == -c2[i] || (c2[i] > 0 ? o2[j] : m2[j]) > 0;
+                }
+                if (!thr) mw *= MARGSAFE;
+            }
+            s += c2[i] * (1.0 + DEGW * deg[i] + mw * min<double>(abs(m2[i] - o2[i]) - 1, MCAP));
+        }
         else if (dm[i] < dop[i]) s += vorNow; else if (dop[i] < dm[i]) s -= vorNow;
     }
     return s + UNITW * (tm - to);
@@ -197,8 +221,11 @@ static vector<Plan> genPlans(int me, const int* vs, double hardStop) {
 
 int main() {
     env("VOR",VOR); env("DEGW",DEGW); env("TOL0",TOL0); env("TOLK",TOLK); env("UNITW",UNITW);
-    env("ALPHA",ALPHA); env("NSRC",NSRC); env("NSTACK",NSTACK); env("NOTIME",TIMEX); env("MIX",MIX); env("WPRED",WPRED); env("MARG",MARG); env("MCAP",MCAP); env("SPB",SPB); env("STACKSRC",STACKSRC); env("ATTW",ATTW); env("SETTLE",SETTLE); env("ATTH",ATTH); env("OPENB",OPENB); env("OPENT",OPENT); env("SETTLEX",SETTLEX); env("SETTLEN",SETTLEN); if (TIMEX > 0.5) TIMEX = 2;
+    env("ALPHA",ALPHA); env("NSRC",NSRC); env("NSTACK",NSTACK); env("NOTIME",TIMEX); env("MIX",MIX); env("WPRED",WPRED); env("MARG",MARG); env("MCAP",MCAP); env("SPB",SPB); env("STACKSRC",STACKSRC); env("ATTW",ATTW); env("SETTLE",SETTLE); env("ATTH",ATTH); env("OPENB",OPENB); env("OPENT",OPENT); env("SETTLEX",SETTLEX); env("SETTLEN",SETTLEN); env("BIGMW",BIGMW); env("BIGMN",BIGMN);
+    env("BIGOPEN",BIGOPEN); env("MARGSAFE",MARGSAFE); if (TIMEX > 0.5) TIMEX = 2;
     cin >> N >> E;
+    // v20: big maps have a long neutral phase — keep racing for frontier well past turn 12.
+    if (N >= (int)BIGMN && OPENT < BIGOPEN) OPENT = BIGOPEN;
     for (int i = 0; i < E; i++) { int a, b; cin >> a >> b; adj[a][deg[a]++] = b; adj[b][deg[b]++] = a; }
     while (true) {
         for (int i = 0; i < N; i++)
