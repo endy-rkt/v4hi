@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdio>
 #include <iostream>
 #include <random>
 #include <utility>
@@ -178,13 +179,21 @@ struct Board {
     }
 };
 
+struct SearchTrace {
+    long long openingUs;
+    long long opponentUs;
+    long long finalUs;
+    size_t replies;
+};
+
 class Search {
 public:
     explicit Search(const Board& board) : board(board) {}
 
-    Move choose() {
+    Move choose(SearchTrace& trace) {
         const auto start = Clock::now();
         const vector<Move> own = search(0, {Move{}}, start + chrono::milliseconds(5));
+        const auto openingEnd = Clock::now();
         const vector<Move> opponent =
             search(1, {Move{}, own.front()}, start + chrono::milliseconds(11));
 
@@ -213,7 +222,16 @@ public:
                 }
             }
         }
-        return search(0, replies, start + chrono::milliseconds(23), own.front()).front();
+        const auto opponentEnd = Clock::now();
+        Move move = search(0, replies, start + chrono::milliseconds(23), own.front()).front();
+        const auto finalEnd = Clock::now();
+        trace = {
+            chrono::duration_cast<chrono::microseconds>(openingEnd - start).count(),
+            chrono::duration_cast<chrono::microseconds>(opponentEnd - openingEnd).count(),
+            chrono::duration_cast<chrono::microseconds>(finalEnd - opponentEnd).count(),
+            replies.size()
+        };
+        return move;
     }
 
 private:
@@ -353,6 +371,23 @@ private:
     }
 };
 
+void logTurn(const Board& board, const Move& move, const SearchTrace& trace) {
+    int ours = 0;
+    int theirs = 0;
+    for (int index = 0; index < board.size; ++index) {
+        const auto& units = board.planets[index].units;
+        ours += units[0] > units[1];
+        theirs += units[1] > units[0];
+    }
+    const auto& t = move.targets;
+    std::fprintf(stderr,
+        "checkpoint turn=%d planets=%d ours=%d theirs=%d reachable=%zu "
+        "targets=%d,%d,%d,%d,%d spread=%d replies=%zu opening_us=%lld opponent_us=%lld final_us=%lld\n",
+        board.turn + 1, board.size, ours, theirs, board.reachable[0].size(),
+        t[0], t[1], t[2], t[3], t[4], move.spread, trace.replies,
+        trace.openingUs, trace.opponentUs, trace.finalUs);
+}
+
 int main() {
     ios::sync_with_stdio(false);
     cin.tie(nullptr);
@@ -369,7 +404,8 @@ int main() {
     }
 
     while (board.readTurn()) {
-        Move move = Search(board).choose();
+        SearchTrace trace;
+        Move move = Search(board).choose(trace);
         int fallback = 0;
         if (!board.reachable[0].empty()) {
             fallback = board.reachable[0].front();
@@ -380,9 +416,11 @@ int main() {
                 }
             }
         }
-        for (int target : move.targets) {
-            cout << (target >= 0 ? target : fallback) << '\n';
+        for (int& target : move.targets) {
+            if (target < 0) target = fallback;
         }
+        logTurn(board, move, trace);
+        for (int target : move.targets) cout << target << '\n';
         if (move.spread >= 0) {
             cout << move.spread << '\n';
         } else {
