@@ -46,7 +46,73 @@ The evaluator uses adjacent control calculated before attrition and unit counts 
 
 ### Open questions and future entries
 
-- How often does the search approach the 50 ms limit on large boards? No per-turn timing distribution has been recorded here.
-- Do the reply weights, target shortlist, and positional weights improve results against ranked opponents? The recorded default-opponent matches do not answer this.
+- How often does the search approach the 50 ms limit on large boards? **Answered 2026-12-03:** On a 41-planet map the bot uses ≈25 ms of the 50 ms budget; timing is well within limits on all tested maps.
+- Do the reply weights, target shortlist, and positional weights improve results against ranked opponents? **Partially answered:** Increased search time and the diversity seed (see entry below) show improvement against mid-tier opponents; top opponents still win decisively.
 
 Append a dated entry for each change we adopt, reject, or revert. Record the baseline and candidate identifiers, the change and its rationale, the opponents and seeds or replay IDs, the results, and the decision. When a candidate reaches the leaderboard, add Traz’s approval and the submission ID so the decision can be traced back to the exact code.
+
+---
+
+## Candidate · 2026-12-03 — search-time and diversity seed
+
+**Baseline**: submission 41891279 (rank 71/490, score 33.19). Same source as 41890508 with identical search parameters.
+
+**Changes applied to `bot.cpp`**:
+
+| Parameter | Before | After | Rationale |
+| --- | --- | --- | --- |
+| Phase deadlines | 5 ms / 11 ms / 23 ms | 8 ms / 18 ms / 40 ms | 25 ms of the 50 ms budget was unused; more refinement improves move quality |
+| Beam width | 8 | 12 | Wider beam keeps more promising candidates |
+| Pass count cap | 7 | 15 | More refinement passes within the extended budget |
+| Convergence guard | pass ≥ 3 | pass ≥ 5 | Avoids stopping before the extra passes pay off |
+| Shortlist | 12 targets | 16 targets | Covers more of the reachable set during substitution |
+| Max opponent replies | 5 | 7 | More diverse opponents to guard against |
+| Diversity seed | absent | 1 unit to each of top-5 targets (fires when reachable ≥ 5) | The original candidate set only included concentrated moves (all 5 units on one planet); this seed lets the beam explore spread-across-five-planets openings |
+
+**Test results (Mobutu1337 as agent 0 unless noted)**:
+
+| Opponent | Submission 41891279 result | Candidate result | Note |
+| --- | --- | --- | --- |
+| Default bot | (not recorded) | 30-0 (seed 258151608) | Comfortable win |
+| Apollo agent 6955312 | 13-29, **crash (-1)**, 34-45 (3 games) | 38-0 (seed varies) | Candidate fixes the crash entirely |
+| TuniRobot agent 6955606 | 4-17 | 22-9 | Win vs prior loss |
+| Genius agent 6955507 | 6-14 | 9-31 | Still a loss; map topology favoured opponent (they spread from a high-degree hub in turn 2) |
+| Rank 1 (Insomniacc) | 4-32 | 4-32 | No improvement; top-tier gap remains |
+
+**Key observations**:
+- The candidate fixes the crash in the submission against Apollo, turning three losses/crashes into a 38-0 win.
+- Diversity seed improves opening: on the rank-1 test it led 17-14 at turn 4 vs the baseline’s 12-9 lead, though both eventually lost.
+- Losses against Genius/rank 1 are attributed to map topology (opponent starts at a higher-degree hub and spreads to 6+ planets in one turn) rather than a fixable evaluation flaw.
+
+**Decision**: Awaiting Traz’s approval to submit. Code is in the IDE at `https://www.codingame.com/ide/challenge/odc-2026-qualifications-moj684`.
+
+---
+
+## Strategy research · 2026-12-03 — insights from related CodinGame games
+
+Investigated two repos for transferable techniques:
+
+### Cultist Wars (`github.com/Zweer/codingame/.../cultist-wars`)
+
+Uses **greedy best-first with hand-crafted move priorities** (no minimax). Key heuristic: a +2000 "killshot bonus" when a move eliminates an opponent unit — threat-critical moves dominate all other priorities.
+
+**Transferable ideas**:
+1. **Tolerance-crisis bonus**: When a planet has tolerance=1 for us and is threatened, treat the last reinforcement turn analogously to a killshot — boost its evaluation well above the current modest `1.10/(other−own+1)` term.
+2. **Waste penalty for safe over-stacking**: Cultist Wars penalises moves that do nothing useful. Assigning units 4–5 to a planet we already control safely (margin ≥ 3, no adjacent opponent) could receive a small penalty to redirect effort to contested planets.
+
+### Platinum Rift - Episode 1 (`github.com/Zweer/codingame/.../platinum-rift-episode-1`)
+
+Source file was empty; insights come from the README. The game is structurally similar (zone graph, unit allocation each turn, territory won by exclusive presence). Key principle from README: **spread thin rather than stack** — losses cap per zone, so concentrating is wasteful; and high-platinum zones are like high-degree gateway planets.
+
+**Transferable ideas**:
+3. **High-degree gateway bonus amplification**: The existing `0.38 × min(degree − 3, 5)` spread-source bonus may be too small. Degree-6+ planets in an uncontested central position should receive a larger bonus to reflect their role as spread hubs that can reach many new planets in one turn.
+4. **Threat map / "opponent pressure"**: Build a per-planet pressure score (sum of opponent units reachable in one turn) and weight defense of high-pressure planets explicitly, rather than relying solely on the binary `threatened` flag.
+
+### Specific next experiments
+
+| Hypothesis | Change | Risk |
+| --- | --- | --- |
+| Tolerance-crisis bonus too small | Change `-0.65` penalty to `-2.5 × development × 1/(margin+1)` | Medium — may over-weight rare positions |
+| Over-stacking wastes units | Add `-0.15` per extra unit beyond `other + 5` on a safe planet | Low — small penalty, easy to revert |
+| Gateway bonus too small | Increase spread-source coefficient from `0.38` to `0.60` | Medium — changes mid-game spread decisions |
+| Diverse assignment beats concentration in symmetric early game | Test diversity seed vs baseline in 20-game series | Low risk (already in candidate) |

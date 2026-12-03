@@ -192,10 +192,10 @@ public:
 
     Move choose(SearchTrace& trace) {
         const auto start = Clock::now();
-        const vector<Move> own = search(0, {Move{}}, start + chrono::milliseconds(5));
+        const vector<Move> own = search(0, {Move{}}, start + chrono::milliseconds(8));
         const auto openingEnd = Clock::now();
         const vector<Move> opponent =
-            search(1, {Move{}, own.front()}, start + chrono::milliseconds(11));
+            search(1, {Move{}, own.front()}, start + chrono::milliseconds(18));
 
         vector<Move> replies;
         for (const Move& move : opponent) {
@@ -217,13 +217,13 @@ public:
                 return matches >= 4 && move.spread == reply.spread;
             })) {
                 replies.push_back(move);
-                if (replies.size() == 5) {
+                if (replies.size() == 7) {
                     break;
                 }
             }
         }
         const auto opponentEnd = Clock::now();
-        Move move = search(0, replies, start + chrono::milliseconds(23), own.front()).front();
+        Move move = search(0, replies, start + chrono::milliseconds(40), own.front()).front();
         const auto finalEnd = Clock::now();
         trace = {
             chrono::duration_cast<chrono::microseconds>(openingEnd - start).count(),
@@ -236,7 +236,7 @@ public:
 
 private:
     using Clock = chrono::steady_clock;
-    static constexpr int BEAM_WIDTH = 8;
+    static constexpr int BEAM_WIDTH = 12;
     const Board& board;
     mt19937 random{0x0dc2026};
 
@@ -303,8 +303,21 @@ private:
 
             sort(targetValues.rbegin(), targetValues.rend());
             vector<int> targets;
-            for (size_t index = 0; index < min<size_t>(12, targetValues.size()); ++index) {
+            for (size_t index = 0; index < min<size_t>(16, targetValues.size()); ++index) {
                 targets.push_back(targetValues[index].second);
+            }
+
+            if (static_cast<int>(targets.size()) >= UNIT_BUDGET) {
+                Move diverse;
+                for (int slot = 0; slot < UNIT_BUDGET; ++slot) {
+                    diverse.targets[slot] = targets[slot];
+                }
+                consider(diverse);
+                for (int source : sources) {
+                    Move ds = diverse;
+                    ds.spread = source;
+                    consider(ds);
+                }
             }
 
             const Move bestAssignments = best.front().second;
@@ -314,9 +327,9 @@ private:
                 consider(move);
             }
 
-            for (int pass = 0; pass < 7 && Clock::now() < deadline; ++pass) {
+            for (int pass = 0; pass < 15 && Clock::now() < deadline; ++pass) {
                 vector<pair<float, Move>> parents = best;
-                int parentCount = min(3, static_cast<int>(parents.size()));
+                int parentCount = min(4, static_cast<int>(parents.size()));
                 for (int parentIndex = 0; parentIndex < parentCount; ++parentIndex) {
                     Move parent = parents[parentIndex].second;
                     for (int target : targets) {
@@ -352,7 +365,7 @@ private:
                     move.targets[random() % UNIT_BUDGET] = targets[random() % targets.size()];
                     consider(move);
                 }
-                if (pass >= 3 && best.front().second == parents.front().second &&
+                if (pass >= 5 && best.front().second == parents.front().second &&
                     best.front().second.targets[0] >= 0) {
                     break;
                 }
