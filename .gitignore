@@ -1,0 +1,11 @@
+# Secrets (token de l'API Agent, etc.) — ne jamais commiter
+.env
+*.key
+*.token
+secrets*
+
+# Déchets
+__pycache__/
+node_modules/
+*.pyc
+.DS_Store
